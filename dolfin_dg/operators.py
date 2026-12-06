@@ -75,12 +75,12 @@ def mesh_dimension(mesh):
     if hasattr(mesh, "dimension"):
         # the DUNE way
         return mesh.dimension
-    elif hasattr(mesh, "ufl_domain"):
-        # the dolfinx way
-        return mesh.ufl_domain().geometric_dimension()
-    else:
-        # the UFL & firedrake way
-        return mesh.geometric_dimension()
+    # the dolfinx way, otherwise the UFL & firedrake way
+    domain = mesh.ufl_domain() if hasattr(mesh, "ufl_domain") else mesh
+    # geometric_dimension is a method in older UFL versions and a property
+    # in newer ones
+    gdim = domain.geometric_dimension
+    return gdim() if callable(gdim) else gdim
 
 
 class EllipticOperator:
@@ -219,7 +219,7 @@ class HyperbolicOperator:
     .. math:: \nabla \cdot \mathcal{F}^c(u)
     """
 
-    def __init__(self, mesh, V, bcs, F_c=lambda u: u, lambdas=None):
+    def __init__(self, mesh, V, bcs, F_c, lambdas=None):
         """
         Parameters
         ----------
@@ -232,11 +232,14 @@ class HyperbolicOperator:
             List of :class:`dolfin_dg.operators.DGBC` to be weakly imposed and
             included in the formulation
         F_c
-            One argument function ``F_c(u)`` corresponding to the
-            convective flux term
-        H
-            An instance of a :class:`dolfin_dg.fluxes.ConvectiveFlux`
-            describing the convective flux scheme to employ
+            Two argument function ``F_c(u, flux)`` corresponding to the
+            convective flux term, where ``flux`` is the solution variable
+            ``u``, e.g. ``lambda u, flux: b * flux`` for linear advection
+            with velocity ``b``
+        lambdas
+            Optional UFL expression, or list of expressions, for the
+            eigenvalues of the flux Jacobian used in the local Lax-Friedrichs
+            penalty. If ``None``, they are derived automatically from ``F_c``
         """
         self.bcs = bcs
         self.F_c = dolfin_dg.primal.first_order_flux(lambda x: x)(F_c)

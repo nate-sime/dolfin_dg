@@ -218,14 +218,14 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7]:
 
         l2error_u = mesh.comm.allreduce(
             dolfinx.fem.assemble_scalar(
-                dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx))**0.5,
-            op=MPI.SUM)
+                dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx)),
+            op=MPI.SUM) ** 0.5
         errorl2[run_count] = l2error_u
 
         h1error_u = mesh.comm.allreduce(
             dolfinx.fem.assemble_scalar(
-                dolfinx.fem.form(ufl.grad(u - u_soln) ** 2 * ufl.dx))**0.5,
-            op=MPI.SUM)
+                dolfinx.fem.form(ufl.grad(u - u_soln) ** 2 * ufl.dx)),
+            op=MPI.SUM) ** 0.5
         errorh1[run_count] = h1error_u
 
         h_measure = mesh.h(

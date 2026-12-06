@@ -147,14 +147,14 @@ for model in Compressible:
 
         l2error_u = mesh.comm.allreduce(
             dolfinx.fem.assemble_scalar(
-                dolfinx.fem.form((U - U_soln) ** 2 * dx)) ** 0.5,
-            op=MPI.SUM)
+                dolfinx.fem.form((U - U_soln) ** 2 * dx)),
+            op=MPI.SUM) ** 0.5
         errorl2[run_count] = l2error_u
 
         h1error_u = mesh.comm.allreduce(
             dolfinx.fem.assemble_scalar(
-                dolfinx.fem.form(ufl.grad(U - U_soln) ** 2 * dx)) ** 0.5,
-            op=MPI.SUM)
+                dolfinx.fem.form(ufl.grad(U - U_soln) ** 2 * dx)),
+            op=MPI.SUM) ** 0.5
         errorh1[run_count] = h1error_u
 
         h_measure = mesh.h(
