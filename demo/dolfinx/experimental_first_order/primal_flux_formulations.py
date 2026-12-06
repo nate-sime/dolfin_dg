@@ -1,7 +1,6 @@
 import numpy as np
 import ufl
 from mpi4py import MPI
-from petsc4py import PETSc
 
 import dolfinx
 import dolfinx.fem.petsc
@@ -38,7 +37,7 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
 
         if problem_id == 1:
             # -- Linear advection
-            V = dolfinx.fem.FunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(mesh, ('DG', p))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -83,7 +82,7 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F += divibp.exterior_residual1(-alpha, u, u_soln, u_soln)
         elif problem_id == 2:
             # -- Scalar Poisson
-            V = dolfinx.fem.FunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(mesh, ('DG', p))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -130,7 +129,8 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F -= gradibp.exterior_residual2(u_soln)
         elif problem_id == 3:
             # -- Vector Poisson
-            V = dolfinx.fem.VectorFunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(
+                mesh, ('DG', p, (mesh.geometry.dim,)))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -177,7 +177,8 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F -= gradibp.exterior_residual2(u_soln)
         elif problem_id == 4:
             # -- Linear elasticity
-            V = dolfinx.fem.VectorFunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(
+                mesh, ('DG', p, (mesh.geometry.dim,)))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -228,7 +229,8 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F -= gradibp.exterior_residual2(u_soln)
         elif problem_id == 5:
             # -- Linear elasticity grad div
-            V = dolfinx.fem.VectorFunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(
+                mesh, ('DG', p, (mesh.geometry.dim,)))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -318,7 +320,8 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F -= gradibp.exterior_residual2(u_soln)
         elif problem_id == 6:
             # -- Maxwell
-            V = dolfinx.fem.VectorFunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(
+                mesh, ('DG', p, (mesh.geometry.dim,)))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -366,7 +369,7 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F += curl2ibp.exterior_residual2(u_soln)
         elif problem_id == 7:
             # -- Biharmonic
-            V = dolfinx.fem.FunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(mesh, ('DG', p))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -442,7 +445,7 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F -= gradibp.exterior_residual2(u_soln)
         elif problem_id == 8:
             # -- Biharmonic
-            V = dolfinx.fem.FunctionSpace(mesh, ('DG', p))
+            V = dolfinx.fem.functionspace(mesh, ('DG', p))
             v = ufl.TestFunction(V)
 
             u = dolfinx.fem.Function(V, name="u")
@@ -519,48 +522,42 @@ for problem_id in [1, 2, 3, 4, 5, 6, 7, 8]:
             F += curl2ibp.interior_residual2()
             F += curl2ibp.exterior_residual2(u_soln)
 
-
         du = ufl.TrialFunction(V)
         J = ufl.derivative(F, u, du)
-
-        F, J = dolfinx.fem.form(F), dolfinx.fem.form(J)
-        problem = dolfin_dg.dolfinx.nls.NonlinearPDE_SNESProblem(F, J, u, [])
 
         total_dofs = mesh.comm.allreduce(
             V.dofmap.index_map.size_local * V.dofmap.index_map_bs, MPI.SUM)
         if mesh.comm.rank == 0:
             pprint(f"Solving problem: Nele={ele_n}, total DoFs = {total_dofs}")
 
-        snes = PETSc.SNES().create(MPI.COMM_WORLD)
-        opts = PETSc.Options()
-        # opts["snes_monitor"] = None
-        # opts["snes_max_it"] = 1
-        snes.setFromOptions()
-        snes.getKSP().getPC().setType("lu")
-        snes.getKSP().getPC().setFactorSolverType("mumps")
-        snes.setFunction(problem.F_mono, dolfinx.fem.petsc.create_vector(F))
-        snes.setJacobian(problem.J_mono, J=dolfinx.fem.petsc.create_matrix(J))
-        snes.setTolerances(rtol=1e-14, atol=1e-14)
-
-        snes.solve(None, u.vector)
+        problem = dolfinx.fem.petsc.NonlinearProblem(
+            F, u, J=J, petsc_options_prefix="first_order_",
+            petsc_options={
+                "snes_rtol": 1e-14,
+                "snes_atol": 1e-14,
+                "ksp_type": "preonly",
+                "pc_type": "lu",
+                "pc_factor_mat_solver_type": "mumps"})
+        problem.solve()
+        snes = problem.solver
         if mesh.comm.rank == 0:
             pprint(f"SNES converged: {snes.getConvergedReason()}")
             pprint(f"KSP converged: {snes.getKSP().getConvergedReason()}")
 
         l2error_u = mesh.comm.allreduce(
-            dolfinx.fem.assemble.assemble_scalar(
+            dolfinx.fem.assemble_scalar(
                 dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx))**0.5,
             op=MPI.SUM)
         errorl2[run_count] = l2error_u
 
         h1error_u = mesh.comm.allreduce(
-            dolfinx.fem.assemble.assemble_scalar(
+            dolfinx.fem.assemble_scalar(
                 dolfinx.fem.form(ufl.grad(u - u_soln) ** 2 * ufl.dx))**0.5,
             op=MPI.SUM)
         errorh1[run_count] = h1error_u
 
-        h_measure = dolfinx.cpp.mesh.h(
-            mesh._cpp_object, 2,
+        h_measure = mesh.h(
+            2,
             np.arange(mesh.topology.index_map(2).size_local, dtype=np.int32))
         hmin = mesh.comm.allreduce(h_measure.min(), op=MPI.MIN)
         hsizes[run_count] = hmin

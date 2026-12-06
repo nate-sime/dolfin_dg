@@ -12,7 +12,7 @@ def local_lax_friedrichs_penalty(
             ufl.core.expr.Expr, typing.Sequence[ufl.core.expr.Expr]],
         u: ufl.core.expr.Expr,
         u_ext: ufl.core.expr.Expr):
-    """
+    r"""
     Generate local Lax Friedrichs flux penalisation parameter :math:`\alpha`
     where
 
@@ -62,7 +62,7 @@ def interior_penalty(fos: dolfin_dg.primal.FirstOrderSystem,
                      u_ext: ufl.core.expr.Expr,
                      c_ip: typing.Union[ufl.core.expr.Expr, float] = 20.0,
                      h_measure: typing.Optional[ufl.core.expr.Expr] = None):
-    """
+    r"""
     Generate the interior penalty parameter as proposed in Hartmann & Houston
     2008:
 
@@ -89,7 +89,7 @@ def interior_penalty(fos: dolfin_dg.primal.FirstOrderSystem,
     :math:`\delta` as evaluated on the interior and exterior
     """
     if h_measure is None:
-        h_measure = dolfin_dg.primal.default_h_measure(u.ufl_domain())
+        h_measure = dolfin_dg.primal.default_h_measure(dolfin_dg.math.extract_domain(u))
     p = dolfin_dg.dg_form._get_ufl_element_degree(u)
 
     # TODO: This needs to account for the bounds on the C_{inv,p,q} constant

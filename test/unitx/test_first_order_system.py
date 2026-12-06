@@ -2,6 +2,7 @@ import pytest
 
 from mpi4py import MPI
 
+import basix.ufl
 import dolfinx
 import ufl
 
@@ -33,7 +34,7 @@ class Poisson(convergence.ConvergenceTest):
 
         u_soln = self.u_soln(V)
         h = ufl.CellDiameter(mesh)
-        p = dolfinx.fem.Constant(mesh, float(self.element.degree()))
+        p = dolfinx.fem.Constant(mesh, float(self.element.degree))
         alpha = dolfinx.fem.Constant(mesh, 20.0) * p**2 / h
         f = F_0(u_soln)
 
@@ -54,7 +55,7 @@ def test_first_order_poisson():
         dolfinx.mesh.create_unit_square(MPI.COMM_WORLD, 16, 16),
         dolfinx.mesh.create_unit_square(MPI.COMM_WORLD, 32, 32)
     ]
-    element = ufl.FiniteElement("DG", ufl.triangle, 1)
+    element = basix.ufl.element("DG", meshes[0].basix_cell(), 1)
     Poisson(meshes, element).run_test()
 
 
@@ -96,7 +97,7 @@ class AdvectionDiffusion(convergence.ConvergenceTest):
         L_vec = [ufl.div, ufl.grad]
 
         h = ufl.CellDiameter(mesh)
-        p = dolfinx.fem.Constant(mesh, float(self.element.degree()))
+        p = dolfinx.fem.Constant(mesh, float(self.element.degree))
         alpha = dolfinx.fem.Constant(mesh, 20.0) * p ** 2 / h
 
         fos = dolfin_dg.primal.FirstOrderSystem(F_vec, L_vec, u, v)
@@ -143,11 +144,11 @@ class AdvectionDiffusion(convergence.ConvergenceTest):
 
 
 def one(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), 1.0)
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), 1.0)
 
 
 def neg_one(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), -1.0)
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), -1.0)
 
 
 def f_x(u, x):
@@ -169,31 +170,31 @@ def tensor_u(u, x):
 
 
 def ID(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), ((1.0, 0.0), (0.0, 1.0)))
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), ((1.0, 0.0), (0.0, 1.0)))
 
 
 def IDx(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), ((1.0, 0.0), (0.0, 0.0)))
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), ((1.0, 0.0), (0.0, 0.0)))
 
 
 def IDy(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), ((0.0, 0.0), (0.0, 1.0)))
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), ((0.0, 0.0), (0.0, 1.0)))
 
 
 def tensor_zero(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), ((0.0, 0.0), (0.0, 0.0)))
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), ((0.0, 0.0), (0.0, 0.0)))
 
 
 def vec_one(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), (1.0, 1.0))
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), (1.0, 1.0))
 
 
 def vec_zero(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), (0.0, 0.0))
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), (0.0, 0.0))
 
 
 def vec_xhat(u, x):
-    return dolfinx.fem.Constant(x.ufl_domain(), (1.0, 0.0))
+    return dolfinx.fem.Constant(ufl.domain.extract_unique_domain(x), (1.0, 0.0))
 
 
 @pytest.mark.parametrize("cell_type", [dolfinx.mesh.CellType.triangle,
@@ -224,5 +225,5 @@ def test_first_order_advection_diffusion(cell_type, p, A0, A1, b):
         )
         for n in ns
     ]
-    element = ufl.FiniteElement("DG", meshes[0].ufl_cell(), p)
+    element = basix.ufl.element("DG", meshes[0].basix_cell(), p)
     AdvectionDiffusion(meshes, element, A0, A1, b, TOL=0.1).run_test()

@@ -11,6 +11,7 @@ from dolfin_dg import aero, generate_default_sipg_penalty_term, \
 from dolfin_dg.dg_form import (
     DGFemTerm, DGFemSIPG
 )
+from dolfin_dg.math import extract_domain
 import dolfin_dg.penalty
 import dolfin_dg.primal
 
@@ -276,7 +277,7 @@ class HyperbolicOperator:
 
         F = fos.domain(dx)
 
-        n = ufl.FacetNormal(u.ufl_domain())
+        n = ufl.FacetNormal(extract_domain(u))
         if self.lambdas is None:
             lambdas = ufl.dot(ufl.diff(fos.F_vec[1](u), u), n)
         else:
@@ -320,7 +321,7 @@ class SpacetimeBurgersOperator:
 
         F = fos.domain(dx)
 
-        n = ufl.FacetNormal(u.ufl_domain())
+        n = ufl.FacetNormal(extract_domain(u))
         lambdas = ufl.dot(ufl.diff(fos.F_vec[1](u), u), n)
         F += apply_facet_flux(fos, self.bcs, lambdas, dS=dS)
         return F
@@ -359,7 +360,7 @@ class CompressibleEulerOperator(HyperbolicOperator):
         self.bcs = bcs
 
     def generate_fem_formulation(self, U, v, dx=ufl.dx, dS=ufl.dS):
-        n = ufl.FacetNormal(U.ufl_domain())
+        n = ufl.FacetNormal(extract_domain(U))
         gamma = self.gamma
 
         rho, u, E = aero.flow_variables(U)

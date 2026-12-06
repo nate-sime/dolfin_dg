@@ -42,7 +42,7 @@ for it in range(10):
     x = ufl.SpatialCoordinate(mesh)
     f = source(x)
 
-    V = dolfinx.fem.FunctionSpace(mesh, ('CG', poly_o))
+    V = dolfinx.fem.functionspace(mesh, ('Lagrange', poly_o))
     u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     a = ufl.inner(ufl.grad(u), ufl.grad(v))*ufl.dx
     L = ufl.inner(f, v)*ufl.dx
@@ -50,8 +50,8 @@ for it in range(10):
     bc = create_bc(V)
 
     problem = dolfinx.fem.petsc.LinearProblem(
-        a, L, bcs=[bc], petsc_options={"ksp_type": "preonly",
-                                       "pc_type": "lu"})
+        a, L, bcs=[bc], petsc_options_prefix="primal_",
+        petsc_options={"ksp_type": "preonly", "pc_type": "lu"})
     uh = problem.solve()
 
     jh_eval = mesh.comm.allreduce(dolfinx.fem.assemble_scalar(
@@ -61,7 +61,7 @@ for it in range(10):
     dwr_dofs.append(
         mesh.comm.allreduce(V.dofmap.index_map.size_local, op=MPI.SUM))
 
-    V_star = dolfinx.fem.FunctionSpace(mesh, ('CG', poly_o+1))
+    V_star = dolfinx.fem.functionspace(mesh, ('Lagrange', poly_o+1))
     bc_star = create_bc(V_star)
     lape = dolfin_dg.dolfinx.dwr.LinearAPosterioriEstimator(
         a, L, jh(u), uh, V_star, bc_star)
@@ -72,7 +72,10 @@ for it in range(10):
     edges_to_ref = dolfinx.mesh.compute_incident_entities(
             mesh.topology, cell_markers, mesh.topology.dim, 1)
 
-    mesh = dolfinx.mesh.refine(mesh, edges_to_ref, redistribute=True)
+    mesh, _, _ = dolfinx.mesh.refine(
+        mesh, edges_to_ref,
+        partitioner=dolfinx.mesh.create_cell_partitioner(
+            dolfinx.mesh.GhostMode.none, 2))
 
 # Second perform h-refinement and record error vs DoF count
 href_errors = []
@@ -83,7 +86,7 @@ for it in range(1, 6):
     x = ufl.SpatialCoordinate(mesh)
     f = source(x)
 
-    V = dolfinx.fem.FunctionSpace(mesh, ('CG', poly_o))
+    V = dolfinx.fem.functionspace(mesh, ('Lagrange', poly_o))
     u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     a = ufl.inner(ufl.grad(u), ufl.grad(v))*ufl.dx
     L = ufl.inner(f, v) * ufl.dx
@@ -91,8 +94,8 @@ for it in range(1, 6):
     bc = create_bc(V)
 
     problem = dolfinx.fem.petsc.LinearProblem(
-        a, L, bcs=[bc], petsc_options={"ksp_type": "preonly",
-                                       "pc_type": "lu"})
+        a, L, bcs=[bc], petsc_options_prefix="primal_",
+        petsc_options={"ksp_type": "preonly", "pc_type": "lu"})
     uh = problem.solve()
 
     jh_eval = mesh.comm.allreduce(dolfinx.fem.assemble_scalar(

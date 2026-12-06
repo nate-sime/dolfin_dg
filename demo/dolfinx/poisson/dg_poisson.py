@@ -4,7 +4,6 @@ import dolfinx.fem.petsc
 import numpy as np
 import ufl
 from mpi4py import MPI
-from petsc4py import PETSc
 
 import dolfin_dg.dolfinx
 
@@ -14,9 +13,9 @@ import dolfin_dg.dolfinx
 
 mesh = dolfinx.mesh.create_unit_square(
     MPI.COMM_WORLD, 32, 32,
-    ghost_mode=dolfinx.cpp.mesh.GhostMode.shared_facet)
+    ghost_mode=dolfinx.mesh.GhostMode.shared_facet)
 
-V = dolfinx.fem.FunctionSpace(mesh, ('DG', 1))
+V = dolfinx.fem.functionspace(mesh, ('DG', 1))
 u, v = dolfinx.fem.Function(V), ufl.TestFunction(V)
 
 x = ufl.SpatialCoordinate(mesh)
@@ -39,22 +38,18 @@ F = pe.generate_fem_formulation(u, v) - f*v*ufl.dx
 du = ufl.TrialFunction(V)
 J = ufl.derivative(F, u, du)
 
-# Setup SNES solver
-snes = PETSc.SNES().create(MPI.COMM_WORLD)
-opts = PETSc.Options()
-opts["snes_monitor"] = None
-snes.setFromOptions()
-snes.getKSP().getPC().setType("lu")
-snes.getKSP().getPC().setFactorSolverType("mumps")
-
-# Setup nonlinear problem
-F, J = dolfinx.fem.form(F), dolfinx.fem.form(J)
-problem = dolfin_dg.dolfinx.nls.NonlinearPDE_SNESProblem(F, J, u, [])
-snes.setFunction(problem.F_mono, dolfinx.fem.petsc.create_vector(F))
-snes.setJacobian(problem.J_mono, J=dolfinx.fem.petsc.create_matrix(J))
+# Setup nonlinear problem and its SNES solver
+problem = dolfinx.fem.petsc.NonlinearProblem(
+    F, u, J=J, petsc_options_prefix="poisson_",
+    petsc_options={
+        "snes_monitor": None,
+        "ksp_type": "preonly",
+        "pc_type": "lu",
+        "pc_factor_mat_solver_type": "mumps"})
 
 # Solve and plot
-snes.solve(None, u.vector)
+problem.solve()
+snes = problem.solver
 print(f"SNES converged: {snes.getConvergedReason()}")
 print(f"KSP converged: {snes.getKSP().getConvergedReason()}")
 

@@ -13,6 +13,32 @@ else:
     min_value = ufl.min_value
 
 
+def extract_domain(expr):
+    """Extract the unique UFL domain on which an expression is defined.
+
+    Supports both recent versions of UFL, where ``Expr.ufl_domain()`` is
+    deprecated, and legacy versions which lack
+    ``ufl.domain.extract_unique_domain``.
+    """
+    extract_unique_domain = getattr(ufl.domain, "extract_unique_domain", None)
+    if extract_unique_domain is not None and isinstance(
+            expr, ufl.core.expr.Expr):
+        return extract_unique_domain(expr)
+    return expr.ufl_domain()
+
+
+def element_degree(element):
+    """Polynomial degree of a UFL element.
+
+    Supports legacy UFL elements, where ``degree`` is a method, in addition
+    to basix.ufl elements, where ``degree`` is a property.
+    """
+    degree = getattr(element, "degree", None)
+    if degree is None:
+        return element.embedded_superdegree
+    return degree() if callable(degree) else degree
+
+
 def dg_cross(u, v):
     if len(u.ufl_shape) == 0 and len(v.ufl_shape) == 0:
         raise TypeError("One input argument must be a vector")

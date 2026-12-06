@@ -63,7 +63,7 @@ nonlinear problems in geodynamics*
 ##### Optional dependencies
 
 * For `dolfin_dg.dolfinx` and the `dolfinx` demos: the core components of the 
-  [FEniCSx project](https://fenicsproject.org/).
+  [FEniCSx project](https://fenicsproject.org/). Tested with DOLFINx v0.11.0.
 * For `dolfin_dg.dolfin` and the `dolfin` demos: the core components of the 
   [*legacy* FEniCS project](https://fenicsproject.org/download/archive/).
   * For the hybrid discontinuous Galerkin (HDG) solvers employing static

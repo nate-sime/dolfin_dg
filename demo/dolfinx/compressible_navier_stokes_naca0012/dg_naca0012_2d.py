@@ -4,7 +4,6 @@ from petsc4py import PETSc
 import ufl
 import dolfinx
 import dolfinx.fem.petsc
-import dolfinx.nls.petsc
 import dolfin_dg
 import dolfin_dg.dolfinx.dwr
 import dolfin_dg.dolfinx.mark
@@ -85,7 +84,7 @@ for ref_level in range(n_ref_max):
     ds = ufl.Measure('ds', domain=mesh, subdomain_data=fts)
 
     # Problem function space, (rho, rho*u1, rho*u2, rho*E)
-    V = dolfinx.fem.VectorFunctionSpace(mesh, ("DG", poly_o), dim=4)
+    V = dolfinx.fem.functionspace(mesh, ("DG", poly_o, (4,)))
     n_dofs = mesh.comm.allreduce(
         V.dofmap.index_map.size_local * V.dofmap.index_map_bs, MPI.SUM)
     info(f"Problem size: {n_dofs} degrees of freedom")
@@ -94,14 +93,16 @@ for ref_level in range(n_ref_max):
     if ref_level == 0:
         # Use the initial guess.
         u_vec.interpolate(
-            dolfinx.fem.Expression(gD_guess, V.element.interpolation_points()))
+            dolfinx.fem.Expression(gD_guess, V.element.interpolation_points))
     else:
         # Initial guess by interpolating from old mesh to new mesh
-        interp_data = dolfinx.fem.create_nonmatching_meshes_interpolation_data(
-            u_vec.function_space.mesh._cpp_object,
-            u_vec.function_space.element,
-            u_vec_old.function_space.mesh._cpp_object, padding=1e-4)
-        u_vec.interpolate(u_vec_old, nmm_interpolation_data=interp_data)
+        cells = np.arange(
+            mesh.topology.index_map(mesh.topology.dim).size_local,
+            dtype=np.int32)
+        interp_data = dolfinx.fem.create_interpolation_data(
+            V, u_vec_old.function_space, cells, padding=1e-4)
+        u_vec.interpolate_nonmatching(
+            u_vec_old, cells, interpolation_data=interp_data)
     u_vec.x.scatter_forward()
     v_vec = ufl.TestFunction(V)
 
@@ -123,25 +124,29 @@ for ref_level in range(n_ref_max):
     J = ufl.derivative(F, u_vec)
 
     # Set up the problem and solve
-    problem = dolfinx.fem.petsc.NonlinearProblem(F, u_vec, J=J)
-    solver = dolfinx.nls.petsc.NewtonSolver(mesh.comm, problem)
+    problem = dolfinx.fem.petsc.NonlinearProblem(
+        F, u_vec, J=J, petsc_options_prefix=f"naca0012_{ref_level}_",
+        petsc_options={
+            "snes_type": "newtonls",
+            "snes_linesearch_type": "basic",
+            "snes_monitor": None,
+            "snes_rtol": 1e-9,
+            "snes_atol": 1e-10,
+            "snes_stol": 0.0,
+            "snes_error_if_not_converged": True,
+            "ksp_type": "preonly",
+            "pc_type": "lu",
+            "pc_factor_mat_solver_type": "mumps"})
 
-    def updater(solver, dx, x):
-        # TODO: This causes a memory leak
+    def damp_update(x, dx):
+        # Damp the Newton update, x <- x - theta * dx
         tau = 1.0
         theta = min((2.0*tau/dx.norm())**0.5, 1.0)
-        x.axpy(-theta, dx)
+        dx.scale(theta)
+        return theta < 1.0
 
-    solver.set_update(updater)
-
-    ksp = solver.krylov_solver
-    opts = PETSc.Options()
-    option_prefix = ksp.getOptionsPrefix()
-    opts[f"{option_prefix}ksp_type"] = "preonly"
-    opts[f"{option_prefix}pc_type"] = "lu"
-    opts[f"{option_prefix}pc_factor_mat_solver_type"] = "mumps"
-    ksp.setFromOptions()
-    solver.solve(u_vec)
+    problem.solver.setLineSearchPreCheck(damp_update)
+    problem.solve()
     u_vec.x.scatter_forward()
 
     # Assemble variables required for the lift and drag computation
@@ -192,7 +197,7 @@ for ref_level in range(n_ref_max):
     # If we're not on the last refinement level, apply goal oriented
     # dual-weighted-residual error estimation refinement.
     if ref_level < n_ref_max - 1:
-        V_star = dolfinx.fem.VectorFunctionSpace(mesh, ('DG', poly_o+1), dim=4)
+        V_star = dolfinx.fem.functionspace(mesh, ('DG', poly_o+1, (4,)))
 
         n_dofs = mesh.comm.allreduce(
             V_star.dofmap.index_map.size_local * V_star.dofmap.index_map_bs, MPI.SUM)
@@ -211,13 +216,11 @@ for ref_level in range(n_ref_max):
         info("Refining mesh")
         edges_to_ref = dolfinx.mesh.compute_incident_entities(
             mesh.topology, cell_markers, mesh.topology.dim, 1)
-        new_mesh, _, _ = dolfinx.cpp.refinement.refine_plaza(
-            mesh._cpp_object, edges_to_ref, True,
-            dolfinx.mesh.RefinementOption.none)
-        new_mesh = dolfinx.mesh.Mesh(
-            new_mesh, ufl.Mesh(mesh._ufl_domain.ufl_coordinate_element()))
-
-        mesh = new_mesh
+        mesh, _, _ = dolfinx.mesh.refine(
+            mesh, edges_to_ref,
+            partitioner=dolfinx.mesh.create_cell_partitioner(
+                dolfinx.mesh.GhostMode.shared_facet, 2),
+            option=dolfinx.mesh.RefinementOption.none)
         u_vec_old = u_vec
 
 if mesh.comm.rank == 0:

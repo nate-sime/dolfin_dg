@@ -2,7 +2,6 @@ import dolfinx
 import numpy as np
 import ufl
 from mpi4py import MPI
-from petsc4py import PETSc
 
 import dolfin_dg.dolfinx
 import dolfin_dg.hdg_form
@@ -21,8 +20,8 @@ for run_no, n_ele in enumerate(n_eles):
 
     mesh = dolfinx.mesh.create_unit_square(
         comm, n_ele, n_ele, cell_type=dolfinx.mesh.CellType.triangle,
-        ghost_mode=dolfinx.cpp.mesh.GhostMode.shared_facet)
-    V = dolfinx.fem.FunctionSpace(mesh, ("DG", poly_o))
+        ghost_mode=dolfinx.mesh.GhostMode.shared_facet)
+    V = dolfinx.fem.functionspace(mesh, ("DG", poly_o))
 
     u = dolfinx.fem.Function(V)
     v = ufl.TestFunction(V)
@@ -34,42 +33,37 @@ for run_no, n_ele in enumerate(n_eles):
     n = ufl.FacetNormal(mesh)
 
     # First order terms
-    def F_c(u):
-        return b * u
+    def F_c(_, flux):
+        return b * flux
 
-    flux_function = dolfin_dg.LocalLaxFriedrichs(
-        flux_jacobian_eigenvalues=lambda u, n: ufl.dot(b, n))
+    # Local Lax-Friedrichs flux using the flux Jacobian eigenvalues b . n
     ho = dolfin_dg.operators.HyperbolicOperator(
-        mesh, V, dolfin_dg.DGDirichletBC(ufl.ds, u_soln), F_c, flux_function)
+        mesh, V, dolfin_dg.DGDirichletBC(ufl.ds, u_soln), F_c,
+        lambdas=ufl.dot(b, n))
     F = ho.generate_fem_formulation(u, v)
 
     # Volume source
-    f = ufl.div(F_c(u_soln))
+    f = ufl.div(F_c(u_soln, u_soln))
     F += - f * v * ufl.dx
 
     J = ufl.derivative(F, u)
 
-    F, J = dolfinx.fem.form(F), dolfinx.fem.form(J)
-    problem = dolfin_dg.dolfinx.nls.NonlinearPDE_SNESProblem(F, J, u, [])
-
-    snes = PETSc.SNES().create(mesh.comm)
-    opts = PETSc.Options()
-    opts["snes_monitor"] = None
-    snes.setFromOptions()
-    snes.setFunction(problem.F_mono, dolfinx.fem.petsc.create_vector(F))
-    snes.setJacobian(problem.J_mono, J=dolfinx.fem.petsc.create_matrix(J))
-    snes.getKSP().getPC().setType("lu")
-    snes.getKSP().getPC().setFactorSolverType("mumps")
-    snes.solve(None, u.vector)
+    problem = dolfinx.fem.petsc.NonlinearProblem(
+        F, u, J=J, petsc_options_prefix="advection_",
+        petsc_options={
+            "snes_monitor": None,
+            "ksp_type": "preonly",
+            "pc_type": "lu",
+            "pc_factor_mat_solver_type": "mumps"})
+    problem.solve()
 
     l2error_u = comm.allreduce(
-        dolfinx.fem.assemble.assemble_scalar(dolfinx.fem.form(
+        dolfinx.fem.assemble_scalar(dolfinx.fem.form(
             (u - u_soln) ** 2 * ufl.dx)) ** 0.5,
         op=MPI.SUM)
 
-    h_measure = dolfinx.cpp.mesh.h(
-        mesh._cpp_object, 2, np.arange(mesh.topology.index_map(2).size_local,
-                                       dtype=np.int32))
+    h_measure = mesh.h(
+        2, np.arange(mesh.topology.index_map(2).size_local, dtype=np.int32))
     hmin = mesh.comm.allreduce(h_measure.min(), op=MPI.MIN)
     hs[run_no] = hmin
     l2errors_u[run_no] = l2error_u

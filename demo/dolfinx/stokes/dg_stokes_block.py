@@ -1,3 +1,4 @@
+import basix.ufl
 import dolfinx.mesh
 import dolfinx.fem
 import dolfinx.fem.petsc
@@ -31,6 +32,12 @@ def p_analytical(x):
     return 2.0 * np.exp(x[0]) * np.sin(x[1]) + 1.5797803888225995912 / 3.0
 
 
+# PETSc matrix and vector kinds corresponding to each matrix type
+petsc_kind = {
+    dolfin_dg.dolfinx.MatrixType.monolithic: None,
+    dolfin_dg.dolfinx.MatrixType.block: PETSc.Vec.Type.MPI,
+    dolfin_dg.dolfinx.MatrixType.nest: PETSc.Vec.Type.NEST}
+
 # Run convergence rate experiment on all matrix types
 for matrixtype in list(dolfin_dg.dolfinx.MatrixType):
     l2errors_u = []
@@ -40,17 +47,18 @@ for matrixtype in list(dolfin_dg.dolfinx.MatrixType):
     for run_no, n in enumerate([8, 16, 32]):
         mesh = dolfinx.mesh.create_unit_square(
             comm, n, n,
-            cell_type=dolfinx.cpp.mesh.CellType.triangle,
-            ghost_mode=dolfinx.cpp.mesh.GhostMode.shared_facet)
+            cell_type=dolfinx.mesh.CellType.triangle,
+            ghost_mode=dolfinx.mesh.GhostMode.shared_facet)
 
-        h_measure = dolfinx.cpp.mesh.h(
-            mesh._cpp_object, 2, np.arange(
+        h_measure = mesh.h(
+            2, np.arange(
                 mesh.topology.index_map(2).size_local, dtype=np.int32))
         hmin = comm.allreduce(h_measure.min(), op=MPI.MIN)
 
         # Higher order FE spaces for interpolation of the true solution
-        V_high = dolfinx.fem.VectorFunctionSpace(mesh, ("DG", p_order + 2))
-        Q_high = dolfinx.fem.FunctionSpace(mesh, ("DG", p_order + 1))
+        V_high = dolfinx.fem.functionspace(
+            mesh, ("DG", p_order + 2, (mesh.geometry.dim,)))
+        Q_high = dolfinx.fem.functionspace(mesh, ("DG", p_order + 1))
 
         u_soln = dolfinx.fem.Function(V_high)
         u_soln.interpolate(u_analytical)
@@ -59,19 +67,21 @@ for matrixtype in list(dolfin_dg.dolfinx.MatrixType):
         p_soln.interpolate(p_analytical)
 
         # Problem FE spaces and FE functions
-        Ve = ufl.VectorElement("DG", mesh.ufl_cell(), p_order)
-        Qe = ufl.FiniteElement("DG", mesh.ufl_cell(), p_order-1)
+        Ve = basix.ufl.element(
+            "DG", mesh.basix_cell(), p_order, shape=(mesh.geometry.dim,))
+        Qe = basix.ufl.element("DG", mesh.basix_cell(), p_order-1)
 
         if not matrixtype.is_block_type():
-            W = dolfinx.fem.FunctionSpace(mesh, ufl.MixedElement([Ve, Qe]))
+            W = dolfinx.fem.functionspace(
+                mesh, basix.ufl.mixed_element([Ve, Qe]))
             U = dolfinx.fem.Function(W)
             u, p = ufl.split(U)
             dU = ufl.TrialFunction(W)
             VV = ufl.TestFunction(W)
             v, q = ufl.split(VV)
         else:
-            V = dolfinx.fem.FunctionSpace(mesh, Ve)
-            Q = dolfinx.fem.FunctionSpace(mesh, Qe)
+            V = dolfinx.fem.functionspace(mesh, Ve)
+            Q = dolfinx.fem.functionspace(mesh, Qe)
             u, p = dolfinx.fem.Function(V), dolfinx.fem.Function(Q)
             U = [u, p]
             du, dp = ufl.TrialFunction(V), ufl.TrialFunction(Q)
@@ -124,71 +134,34 @@ for matrixtype in list(dolfin_dg.dolfinx.MatrixType):
         J = dolfin_dg.derivative_block(F, U)
 
         P = None
-        if matrixtype.is_block_type():
+        if matrixtype is dolfin_dg.dolfinx.MatrixType.nest:
             P = [[J[0][0], J[0][1]],
                  [J[1][0], (2 * eta(u))**-1 * dp * q * ufl.dx]]
 
-        # Setup SNES solver
-        snes = PETSc.SNES().create(comm)
-        opts = PETSc.Options()
-        opts["snes_monitor"] = None
-        snes.setFromOptions()
-
-        # Setup nonlinear problem
-        F, J, P = map(dolfinx.fem.form, (F, J, P))
-        problem = dolfin_dg.dolfinx.nls.NonlinearPDE_SNESProblem(
-            F, J, U, [], P=P)
-
-        # Construct linear system data structures
-        if matrixtype is dolfin_dg.dolfinx.MatrixType.monolithic:
-            snes.setFunction(
-                problem.F_mono, dolfinx.fem.petsc.create_vector(F))
-            snes.setJacobian(
-                problem.J_mono, J=dolfinx.fem.petsc.create_matrix(J), P=None)
-            soln_vector = U.vector
-        elif matrixtype is dolfin_dg.dolfinx.MatrixType.block:
-            snes.setFunction(problem.F_block,
-                             dolfinx.fem.petsc.create_vector_block(F))
-            snes.setJacobian(problem.J_block,
-                             J=dolfinx.fem.petsc.create_matrix_block(J),
-                             P=None)
-            soln_vector = dolfinx.fem.petsc.create_vector_block(F)
-
-            # Copy initial guess into vector
-            dolfinx.cpp.la.petsc.scatter_local_vectors(
-                soln_vector, [u.vector.array_r, p.vector.array_r],
-                [(u.function_space.dofmap.index_map,
-                  u.function_space.dofmap.index_map_bs),
-                 (p.function_space.dofmap.index_map,
-                  p.function_space.dofmap.index_map_bs)])
-        elif matrixtype is dolfin_dg.dolfinx.MatrixType.nest:
-            snes.setFunction(
-                problem.F_nest, dolfinx.fem.petsc.create_vector_nest(F))
-            snes.setJacobian(problem.J_nest,
-                             J=dolfinx.fem.petsc.create_matrix_nest(J),
-                             P=dolfinx.fem.petsc.create_matrix_nest(P))
-            soln_vector = dolfinx.fem.petsc.create_vector_nest(F)
-
-            # Copy initial guess into vector
-            for soln_vec_sub, var_sub in zip(soln_vector.getNestSubVecs(), U):
-                soln_vec_sub.array[:] = var_sub.vector.array_r[:]
-                soln_vec_sub.ghostUpdate(addv=PETSc.InsertMode.ADD,
-                                         mode=PETSc.ScatterMode.REVERSE)
-
-        # Set solver options
-        if matrixtype is not dolfin_dg.dolfinx.MatrixType.nest:
-            snes.getKSP().getPC().setType("lu")
-            snes.getKSP().getPC().setFactorSolverType("mumps")
+        # Setup the nonlinear problem and its SNES solver. A direct solver is
+        # used for the monolithic and block matrices, and a fieldsplit
+        # preconditioned Krylov solver for the nest matrix.
+        if matrixtype is dolfin_dg.dolfinx.MatrixType.nest:
+            petsc_options = {
+                "snes_monitor": None,
+                "ksp_type": "fgmres",
+                "ksp_rtol": 1e-12,
+                "pc_type": "fieldsplit",
+                "pc_fieldsplit_type": "additive"}
         else:
-            nested_IS = snes.getJacobian()[0].getNestISs()
-            snes.getKSP().setType("fgmres")
-            snes.getKSP().setTolerances(rtol=1e-12)
-            snes.getKSP().getPC().setType("fieldsplit")
-            snes.getKSP().getPC().setFieldSplitIS(
-                ["u", nested_IS[0][0]], ["p", nested_IS[1][1]])
-            snes.getKSP().getPC().setFieldSplitType(
-                PETSc.PC.CompositeType.ADDITIVE)
+            petsc_options = {
+                "snes_monitor": None,
+                "ksp_type": "preonly",
+                "pc_type": "lu",
+                "pc_factor_mat_solver_type": "mumps"}
 
+        problem = dolfinx.fem.petsc.NonlinearProblem(
+            F, U, J=J, P=P, kind=petsc_kind[matrixtype],
+            petsc_options_prefix=f"stokes_{matrixtype.name}_",
+            petsc_options=petsc_options)
+        snes = problem.solver
+
+        if matrixtype is dolfin_dg.dolfinx.MatrixType.nest:
             ksp_u, ksp_p = snes.getKSP().getPC().getFieldSplitSubKSP()
             ksp_u.setType("preonly")
             ksp_u.getPC().setType("hypre")
@@ -196,20 +169,20 @@ for matrixtype in list(dolfin_dg.dolfinx.MatrixType):
             ksp_p.getPC().setType("hypre")
 
         # Solve and check convergence
-        snes.solve(None, soln_vector)
+        problem.solve()
         snes_converged = snes.getConvergedReason()
         ksp_converged = snes.getKSP().getConvergedReason()
         if snes_converged < 1 or ksp_converged < 1:
             info(f"SNES converged reason: {snes_converged}")
             info(f"KSP converged reason: {ksp_converged}")
 
-        # Computer error
+        # Compute error
         l2error_u = comm.allreduce(
-            dolfinx.fem.assemble.assemble_scalar(
+            dolfinx.fem.assemble_scalar(
                 dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx))**0.5,
             op=MPI.SUM)
         l2error_p = comm.allreduce(
-            dolfinx.fem.assemble.assemble_scalar(
+            dolfinx.fem.assemble_scalar(
                 dolfinx.fem.form((p - p_soln) ** 2 * ufl.dx))**0.5,
             op=MPI.SUM)
 
