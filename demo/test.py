@@ -6,27 +6,15 @@ import flake8.api.legacy as flake8
 import pytest
 
 fast_demo_dirs = [
-    "dolfin/burgers",
-    "dolfin/advection",
-    "dolfin/stokes",
     "dolfinx/advection",
     "dolfinx/poisson",
 ]
 
 slow_demo_dirs = [
-    "dolfin/compressible_navier_stokes_naca0012",
-    "dolfin/hyperelasticity",
-    "dolfin/time_dependent",
     "dolfinx/stokes"
 ]
 
-paper_demo_dirs = [
-    "dolfin/paper_examples"
-]
-
 supported_demo_dirs = fast_demo_dirs + slow_demo_dirs
-
-all_demo_dirs = fast_demo_dirs + slow_demo_dirs + paper_demo_dirs
 
 
 # Build list of demo programs
@@ -57,13 +45,6 @@ def test_fast_demos(path, name):
 @pytest.mark.serial
 @pytest.mark.parametrize("path,name", build_demo_list(supported_demo_dirs))
 def test_supported_demos(path, name):
-    ret = dispatch_demo(path, name)
-    assert ret.returncode == 0
-
-
-@pytest.mark.serial
-@pytest.mark.parametrize("path,name", build_demo_list(paper_demo_dirs))
-def test_paper_example_demos(path, name):
     ret = dispatch_demo(path, name)
     assert ret.returncode == 0
 

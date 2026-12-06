@@ -76,17 +76,11 @@ def mesh_dimension(mesh):
         # the DUNE way
         return mesh.dimension
     elif hasattr(mesh, "ufl_domain"):
-        # the dolfin/dolfinx way
+        # the dolfinx way
         return mesh.ufl_domain().geometric_dimension()
-    elif hasattr(mesh, "geometric_dimension"):
-        # the UFL way
-        return mesh.geometric_dimension()
     else:
-        # the firedrake & legacy fenics/dolfin way
-        try:
-            return mesh.geometry().dim()
-        except AttributeError:
-            return mesh.geometric_dimension()
+        # the UFL & firedrake way
+        return mesh.geometric_dimension()
 
 
 class EllipticOperator:
