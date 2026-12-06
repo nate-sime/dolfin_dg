@@ -14,6 +14,8 @@ import os
 import sys
 sys.path.insert(0, os.path.abspath('./../..'))
 
+import dolfin_dg  # noqa: E402
+
 
 # -- Project information -----------------------------------------------------
 
@@ -22,7 +24,7 @@ copyright = '2020, N. Sime'
 author = 'N. Sime'
 
 # The full version, including alpha/beta/rc tags
-release = '2020.1.0'
+release = dolfin_dg.__version__
 
 
 # -- General configuration ---------------------------------------------------
