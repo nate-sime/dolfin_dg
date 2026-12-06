@@ -6,14 +6,13 @@
 `dolfin_dg` provides utility functions for the automatic generation of nonlinear
 DG FEM formulations using [UFL](https://github.com/FEniCS/ufl).
 
-`dolfin_dg` derives its name from original development with the DOLFIN
-component of the FEniCS project. However, the core components of `dolfin_dg` now
-solely depend on UFL. 
+`dolfin_dg` derives its name from original development with the legacy DOLFIN
+component of the FEniCS project, which is no longer supported. The core
+components of `dolfin_dg` now solely depend on UFL.
 
 `dolfin_dg` has been successfully employed with:
 
 * [DOLFINx](https://github.com/FEniCS/dolfinx)
-* [DOLFIN](https://bitbucket.org/fenics-project/dolfin)
 * [Firedrake](https://www.firedrakeproject.org/)
 * [dune-fem](https://www.dune-project.org/modules/dune-fem/)
 
@@ -64,11 +63,6 @@ nonlinear problems in geodynamics*
 
 * For `dolfin_dg.dolfinx` and the `dolfinx` demos: the core components of the 
   [FEniCSx project](https://fenicsproject.org/). Tested with DOLFINx v0.11.0.
-* For `dolfin_dg.dolfin` and the `dolfin` demos: the core components of the 
-  [*legacy* FEniCS project](https://fenicsproject.org/download/archive/).
-  * For the hybrid discontinuous Galerkin (HDG) solvers employing static
-   condensation with `dolfin`,
-   this [LEoPart fork](https://bitbucket.org/nate-sime/leopart/) is required.
 * For `firedrake` support the core components of the [Firedrake
   project](https://www.firedrakeproject.org/)
 
@@ -80,18 +74,6 @@ Navigate to the `dolfin_dg` directory and install with
 ```bash
 pip install .
 ```
-
-## Legacy `dolfin` docker image with LEoPart fork
-
-![](https://quay.io/repository/natesime/dolfin_dg/status)
-
-A  docker image facilitating compilation and execution of `dolfin_dg` examples
-with the legacy version of `dolfin` and `leopart` is available:
-
-```bash
-docker run -it quay.io/natesime/dolfin_dg:master
-```
-
 
 ## Contributors
 
