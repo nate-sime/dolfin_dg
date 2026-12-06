@@ -62,8 +62,8 @@ class ConvergenceTest:
         mesh = u.function_space.mesh
         l2error_u = mesh.comm.allreduce(
             dolfinx.fem.assemble_scalar(
-                dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx))**0.5,
-            op=MPI.SUM)
+                dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx)),
+            op=MPI.SUM) ** 0.5
         return l2error_u
 
     def check_norm0_rates(self, rate0):

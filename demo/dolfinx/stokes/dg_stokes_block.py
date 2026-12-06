@@ -179,12 +179,12 @@ for matrixtype in list(dolfin_dg.dolfinx.MatrixType):
         # Compute error
         l2error_u = comm.allreduce(
             dolfinx.fem.assemble_scalar(
-                dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx))**0.5,
-            op=MPI.SUM)
+                dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx)),
+            op=MPI.SUM) ** 0.5
         l2error_p = comm.allreduce(
             dolfinx.fem.assemble_scalar(
-                dolfinx.fem.form((p - p_soln) ** 2 * ufl.dx))**0.5,
-            op=MPI.SUM)
+                dolfinx.fem.form((p - p_soln) ** 2 * ufl.dx)),
+            op=MPI.SUM) ** 0.5
 
         hs.append(hmin)
         l2errors_u.append(l2error_u)

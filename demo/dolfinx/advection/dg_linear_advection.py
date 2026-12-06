@@ -59,8 +59,8 @@ for run_no, n_ele in enumerate(n_eles):
 
     l2error_u = comm.allreduce(
         dolfinx.fem.assemble_scalar(dolfinx.fem.form(
-            (u - u_soln) ** 2 * ufl.dx)) ** 0.5,
-        op=MPI.SUM)
+            (u - u_soln) ** 2 * ufl.dx)),
+        op=MPI.SUM) ** 0.5
 
     h_measure = mesh.h(
         2, np.arange(mesh.topology.index_map(2).size_local, dtype=np.int32))
