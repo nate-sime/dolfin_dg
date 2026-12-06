@@ -56,8 +56,9 @@ nonlinear problems in geodynamics*
 
 ## Dependencies
 
-* [UFL](https://github.com/FEniCS/ufl)
-* python 3
+* Python 3.10 or newer
+* [UFL](https://github.com/FEniCS/ufl) 2023.1.0 or newer
+* [NumPy](https://numpy.org/)
 
 ##### Optional dependencies
 
@@ -75,6 +76,28 @@ Navigate to the `dolfin_dg` directory and install with
 pip install .
 ```
 
+UFL and NumPy are installed automatically if missing. Optional extras are
+available:
+
+```bash
+pip install ".[dolfinx]"  # checks for a compatible DOLFINx, petsc4py and mpi4py
+pip install ".[test]"     # pytest, for running the unit tests
+pip install ".[docs]"     # Sphinx, for building the documentation
+```
+
+DOLFINx itself is best installed beforehand by following the
+[FEniCSx installation instructions](https://fenicsproject.org/download/).
+
+## Versioning
+
+The major and minor version of `dolfin_dg` match the DOLFINx release it is
+developed and tested against, e.g. `dolfin_dg` 0.11.x supports DOLFINx 0.11.
+The patch version is incremented for `dolfin_dg`'s own fixes.
+
+This scheme replaces the earlier independent numbering, so these versions sort
+*below* the older `1.0.0` tag. `1.0.0` is the last tagged release from before
+legacy DOLFIN support was removed.
+
 ## Contributors
 
 * Nate Sime <nsime@carnegiescience.edu>
@@ -84,4 +107,6 @@ pip install .
 
 ## License
 
-GNU LGPL, version 3.
+GNU Lesser General Public License, version 3 only (SPDX: `LGPL-3.0-only`). See
+`COPYING.LESSER` for the LGPL v3 text and `COPYING` for the GPL v3 text it
+supplements.

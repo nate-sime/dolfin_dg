@@ -1,16 +1,9 @@
 import inspect
-import packaging.version
 
 import ufl
 
-
-if packaging.version.parse(ufl.__version__)\
-        <= packaging.version.parse("2022.2.0"):
-    max_value = ufl.Max
-    min_value = ufl.Min
-else:
-    max_value = ufl.max_value
-    min_value = ufl.min_value
+max_value = ufl.max_value
+min_value = ufl.min_value
 
 
 def extract_domain(expr):

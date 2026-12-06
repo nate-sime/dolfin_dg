@@ -1,3 +1,11 @@
+import importlib.metadata
+
+try:
+    __version__ = importlib.metadata.version("dolfin_dg")
+except importlib.metadata.PackageNotFoundError:
+    # Running from a source tree without installing
+    __version__ = "0+unknown"
+
 from .aero import (
     conserved_variables,
     flow_variables,
