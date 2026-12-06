@@ -4,6 +4,7 @@ import functools
 import numpy as np
 from mpi4py import MPI
 
+import basix.ufl
 import dolfinx
 import ufl
 
@@ -110,7 +111,7 @@ class StreamFunction(convergence.ConvergenceTest):
         fos = self.generate_fos(u, v)
 
         h = ufl.CellDiameter(mesh)
-        p = self.element.degree()
+        p = self.element.degree
         alpha = dolfinx.fem.Constant(
             mesh, 10.0 * p ** (4 if p <= 2 else 6)) / h ** 3
         beta = dolfinx.fem.Constant(mesh, 10.0 * p ** 2) / h
@@ -146,7 +147,7 @@ class Triharmonic(convergence.ConvergenceTest):
         fos = self.generate_fos(u, v)
 
         h = ufl.CellDiameter(mesh)
-        p = self.element.degree()
+        p = self.element.degree
         alpha = dolfinx.fem.Constant(mesh, 10.0 * p**(8 if p <= 2 else 12)) / h**6
         beta = dolfinx.fem.Constant(mesh, 10.0 * p**(4 if p <= 2 else 6)) / h**3
         gamma = dolfinx.fem.Constant(mesh, 10.0 * p**2) / h
@@ -163,17 +164,17 @@ class Triharmonic(convergence.ConvergenceTest):
         return F
 
 
-@pytest.mark.parametrize("problem,element,p,cell_type", [
-    (Advection, ufl.FiniteElement, 1, dolfinx.mesh.CellType.triangle),
-    (Diffusion, ufl.FiniteElement, 1, dolfinx.mesh.CellType.triangle),
-    (VectorDiffusion, ufl.VectorElement, 1, dolfinx.mesh.CellType.triangle),
-    (Maxwell, ufl.VectorElement, 1, dolfinx.mesh.CellType.triangle),
-    (StreamFunction, ufl.FiniteElement, 3, dolfinx.mesh.CellType.triangle),
-    (Biharmonic, ufl.FiniteElement, 3, dolfinx.mesh.CellType.quadrilateral),
+@pytest.mark.parametrize("problem,shape,p,cell_type", [
+    (Advection, (), 1, dolfinx.mesh.CellType.triangle),
+    (Diffusion, (), 1, dolfinx.mesh.CellType.triangle),
+    (VectorDiffusion, (2,), 1, dolfinx.mesh.CellType.triangle),
+    (Maxwell, (2,), 1, dolfinx.mesh.CellType.triangle),
+    (StreamFunction, (), 3, dolfinx.mesh.CellType.triangle),
+    (Biharmonic, (), 3, dolfinx.mesh.CellType.quadrilateral),
     # TODO: Mark triharmonic as slow
-    # (Triharmonic, ufl.FiniteElement, 4, dolfinx.mesh.CellType.quadrilateral),
+    # (Triharmonic, (), 4, dolfinx.mesh.CellType.quadrilateral),
 ])
-def test_first_order_simple(cell_type, p, problem, element):
+def test_first_order_simple(cell_type, p, problem, shape):
     meshes = [
         dolfinx.mesh.create_unit_square(
             MPI.COMM_WORLD, 8, 8, cell_type=cell_type),
@@ -182,7 +183,9 @@ def test_first_order_simple(cell_type, p, problem, element):
         dolfinx.mesh.create_unit_square(
             MPI.COMM_WORLD, 20, 20, cell_type=cell_type)
     ]
-    problem(meshes, element("DG", meshes[0].ufl_cell(), p)).run_test()
+    element = basix.ufl.element(
+        "DG", meshes[0].basix_cell(), p, shape=shape)
+    problem(meshes, element).run_test()
 
 
 class CompressibleEuler(convergence.ConvergenceTest):
@@ -199,7 +202,7 @@ class CompressibleEuler(convergence.ConvergenceTest):
     def generate_form(self, mesh, V, U, v):
         U_soln = self.u_soln(V)
         U.interpolate(
-            dolfinx.fem.Expression(U_soln, V.element.interpolation_points()))
+            dolfinx.fem.Expression(U_soln, V.element.interpolation_points))
         fos = dolfin_dg.primal.aero.compressible_euler(U, v)
 
         gamma = 1.4
@@ -247,14 +250,14 @@ class CompressibleEulerEntropy(convergence.ConvergenceTest):
         return U_soln
 
     def generate_form(self, mesh, fspace, soln_vec, v):
-        metadata = {"quadrature_degree": 2 * fspace.ufl_element().degree() + 1}
+        metadata = {"quadrature_degree": 2 * fspace.ufl_element().degree + 1}
         dx = ufl.Measure("dx", metadata=metadata)
         ds = ufl.Measure("ds", metadata=metadata)
         dS = ufl.Measure("dS", metadata=metadata)
         gD = self.u_soln(fspace)
 
         soln_vec.interpolate(
-            dolfinx.fem.Expression(gD, fspace.element.interpolation_points()))
+            dolfinx.fem.Expression(gD, fspace.element.interpolation_points))
         fos = dolfin_dg.primal.aero.compressible_euler_entropy(soln_vec, v)
 
         F = fos.domain(dx=dx) - ufl.inner(fos.F_vec[0](gD), v) * dx
@@ -278,7 +281,7 @@ class CompressibleEulerEntropy(convergence.ConvergenceTest):
 class CompressibleNavierStokesEntropy(CompressibleEulerEntropy):
 
     def generate_form(self, mesh, fspace, soln_vec, v):
-        metadata = {"quadrature_degree": 2 * fspace.ufl_element().degree() + 1}
+        metadata = {"quadrature_degree": 2 * fspace.ufl_element().degree + 1}
         dx = ufl.Measure("dx", metadata=metadata)
         ds = ufl.Measure("ds", metadata=metadata)
         dS = ufl.Measure("dS", metadata=metadata)
@@ -311,5 +314,6 @@ def test_first_order_aero(cell_type, p, problem):
             diagonal=dolfinx.mesh.DiagonalType.left)
 
     meshes = [generate_mesh(N, 0.5 * np.pi) for N in [12, 16, 20]]
-    problem(meshes, ufl.VectorElement(
-        "DG", meshes[0].ufl_cell(), p, dim=4)).run_test()
+    element = basix.ufl.element(
+        "DG", meshes[0].basix_cell(), p, shape=(4,))
+    problem(meshes, element).run_test()

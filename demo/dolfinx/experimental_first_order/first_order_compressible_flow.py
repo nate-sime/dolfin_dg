@@ -60,7 +60,7 @@ for model in Compressible:
             diagonal=dolfinx.mesh.DiagonalType.right)
 
         # -- Compressible Euler
-        V = dolfinx.fem.VectorFunctionSpace(mesh, ('DG', p), dim=4)
+        V = dolfinx.fem.functionspace(mesh, ('DG', p, (4,)))
         v = ufl.TestFunction(V)
 
         soln_vec = dolfinx.fem.Function(V, name="u")
@@ -81,7 +81,7 @@ for model in Compressible:
             fos = dolfin_dg.primal.aero.compressible_euler(soln_vec, v, gamma=gamma)
 
         soln_vec.interpolate(
-            dolfinx.fem.Expression(gD, V.element.interpolation_points()))
+            dolfinx.fem.Expression(gD, V.element.interpolation_points))
 
         f = fos.F_vec[0](gD)
         F = fos.domain(dx=dx)
@@ -123,26 +123,21 @@ for model in Compressible:
         du = ufl.TrialFunction(V)
         J = ufl.derivative(F, soln_vec, du)
 
-        F, J = dolfinx.fem.form(F), dolfinx.fem.form(J)
-        problem = dolfin_dg.dolfinx.nls.NonlinearPDE_SNESProblem(
-            F, J, soln_vec, [])
-
         total_dofs = mesh.comm.allreduce(
             V.dofmap.index_map.size_local * V.dofmap.index_map_bs, MPI.SUM)
         if mesh.comm.rank == 0:
             pprint(f"Solving problem: Nele={ele_n}, total DoFs = {total_dofs}")
 
-        snes = PETSc.SNES().create(MPI.COMM_WORLD)
-        opts = PETSc.Options()
-        # opts["snes_monitor"] = None
-        snes.setFromOptions()
-        snes.getKSP().getPC().setType("lu")
-        snes.getKSP().getPC().setFactorSolverType("mumps")
-        snes.setFunction(problem.F_mono, dolfinx.fem.petsc.create_vector(F))
-        snes.setJacobian(problem.J_mono, J=dolfinx.fem.petsc.create_matrix(J))
-        snes.setTolerances(rtol=1e-14, atol=1e-14)
-
-        snes.solve(None, soln_vec.vector)
+        problem = dolfinx.fem.petsc.NonlinearProblem(
+            F, soln_vec, J=J, petsc_options_prefix="first_order_",
+            petsc_options={
+                "snes_rtol": 1e-14,
+                "snes_atol": 1e-14,
+                "ksp_type": "preonly",
+                "pc_type": "lu",
+                "pc_factor_mat_solver_type": "mumps"})
+        problem.solve()
+        snes = problem.solver
         if mesh.comm.rank == 0:
             snes_conv = snes.getConvergedReason()
             ksp_conv = snes.getKSP().getConvergedReason()
@@ -151,19 +146,19 @@ for model in Compressible:
                 pprint(f"KSP converged: {snes.getKSP().getConvergedReason()}")
 
         l2error_u = mesh.comm.allreduce(
-            dolfinx.fem.assemble.assemble_scalar(
+            dolfinx.fem.assemble_scalar(
                 dolfinx.fem.form((U - U_soln) ** 2 * dx)) ** 0.5,
             op=MPI.SUM)
         errorl2[run_count] = l2error_u
 
         h1error_u = mesh.comm.allreduce(
-            dolfinx.fem.assemble.assemble_scalar(
+            dolfinx.fem.assemble_scalar(
                 dolfinx.fem.form(ufl.grad(U - U_soln) ** 2 * dx)) ** 0.5,
             op=MPI.SUM)
         errorh1[run_count] = h1error_u
 
-        h_measure = dolfinx.cpp.mesh.h(
-            mesh._cpp_object, 2,
+        h_measure = mesh.h(
+            2,
             np.arange(mesh.topology.index_map(2).size_local, dtype=np.int32))
         hmin = mesh.comm.allreduce(h_measure.min(), op=MPI.MIN)
         hsizes[run_count] = hmin

@@ -4,6 +4,7 @@ import scipy.integrate
 from mpi4py import MPI
 
 import dolfinx
+import dolfinx.io.gmsh
 
 
 def _create_edge_function(start, end, TOL=1e-12):
@@ -261,11 +262,11 @@ def generate_naca_4digit(comm: MPI.Intracomm, m: float, p: float, t: float,
                 gmsh.option.setNumber(k, v)
         gmsh.model.mesh.generate(2)
 
-    mesh, cell_tags, facet_tags = dolfinx.io.gmshio.model_to_mesh(
+    mesh_data = dolfinx.io.gmsh.model_to_mesh(
         gmsh.model, MPI.COMM_WORLD, model_rank, gdim=2,
-        partitioner=dolfinx.cpp.mesh.create_cell_partitioner(
-            dolfinx.mesh.GhostMode.shared_facet))
+        partitioner=dolfinx.mesh.create_cell_partitioner(
+            dolfinx.mesh.GhostMode.shared_facet, 2))
 
     gmsh.finalize()
 
-    return mesh
+    return mesh_data.mesh

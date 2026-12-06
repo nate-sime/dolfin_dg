@@ -1,12 +1,9 @@
 import numpy as np
 from mpi4py import MPI
-from petsc4py import PETSc
 
 import dolfinx
 import dolfinx.fem.petsc
 import ufl
-
-import dolfin_dg
 
 
 class ConvergenceTest:
@@ -29,7 +26,7 @@ class ConvergenceTest:
 
         run_count = 0
         for mesh in self.meshes:
-            V = dolfinx.fem.FunctionSpace(mesh, self.element)
+            V = dolfinx.fem.functionspace(mesh, self.element)
             u, v = dolfinx.fem.Function(V), ufl.TestFunction(V)
             gD = self.u_soln(V)
             F = self.generate_form(mesh, V, u, v)
@@ -37,24 +34,20 @@ class ConvergenceTest:
             du = ufl.TrialFunction(V)
             J = ufl.derivative(F, u, du)
 
-            F, J = dolfinx.fem.form(F), dolfinx.fem.form(J)
-            problem = dolfin_dg.dolfinx.nls.NonlinearPDE_SNESProblem(
-                F, J, u, [])
-            snes = PETSc.SNES().create(MPI.COMM_WORLD)
-            snes.setFromOptions()
-            snes.getKSP().getPC().setType("lu")
-            snes.getKSP().getPC().setFactorSolverType("mumps")
-            snes.setFunction(problem.F_mono, dolfinx.fem.petsc.create_vector(F))
-            snes.setJacobian(problem.J_mono,
-                             J=dolfinx.fem.petsc.create_matrix(J))
-            snes.setTolerances(rtol=1e-14, atol=1e-14)
-
-            snes.solve(None, u.vector)
+            problem = dolfinx.fem.petsc.NonlinearProblem(
+                F, u, J=J, petsc_options_prefix="dolfin_dg_test_",
+                petsc_options={
+                    "snes_rtol": 1e-14,
+                    "snes_atol": 1e-14,
+                    "ksp_type": "preonly",
+                    "pc_type": "lu",
+                    "pc_factor_mat_solver_type": "mumps"})
+            problem.solve()
 
             error0[run_count] = self.compute_error_norm0(gD, u)
 
-            h_measure = dolfinx.cpp.mesh.h(
-                mesh._cpp_object, mesh.topology.dim,
+            h_measure = mesh.h(
+                mesh.topology.dim,
                 np.arange(mesh.topology.index_map(mesh.topology.dim).size_local,
                           dtype=np.int32))
             hmax = mesh.comm.allreduce(h_measure.max(), op=MPI.MAX)
@@ -68,11 +61,11 @@ class ConvergenceTest:
     def compute_error_norm0(self, u_soln, u):
         mesh = u.function_space.mesh
         l2error_u = mesh.comm.allreduce(
-            dolfinx.fem.assemble.assemble_scalar(
+            dolfinx.fem.assemble_scalar(
                 dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx))**0.5,
             op=MPI.SUM)
         return l2error_u
 
     def check_norm0_rates(self, rate0):
-        expected_rate = float(self.element.degree() + 1)
+        expected_rate = float(self.element.degree + 1)
         assert rate0[0] > expected_rate - self.TOL

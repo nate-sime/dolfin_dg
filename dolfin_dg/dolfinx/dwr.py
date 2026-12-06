@@ -3,6 +3,7 @@ from petsc4py import PETSc
 
 import ufl
 import dolfinx
+import dolfinx.fem.petsc
 
 
 def dual(form, w, z=None):
@@ -33,13 +34,17 @@ class NonlinearAPosterioriEstimator:
         self.V_star = V_star
         self.bcs_star = bcs_star
 
-    def compute_indicators(self, petsc_options=None):
-        z = self.compute_dual_solution(petsc_options=petsc_options)
+    def compute_indicators(self, petsc_options=None,
+                           petsc_options_prefix="dolfin_dg_dwr_"):
+        z = self.compute_dual_solution(
+            petsc_options=petsc_options,
+            petsc_options_prefix=petsc_options_prefix)
         eta = self.compute_error_indicators(z)
         eta_cf = self.compute_cell_indicators(eta)
         return eta_cf
 
-    def compute_dual_solution(self, petsc_options=None):
+    def compute_dual_solution(self, petsc_options=None,
+                              petsc_options_prefix="dolfin_dg_dwr_"):
         # Replace the components of the bilinear and linear formulations to
         # formulate the dual problem
         # u -> w, v -> z
@@ -55,7 +60,8 @@ class NonlinearAPosterioriEstimator:
             petsc_options = {"ksp_type": "preonly",
                              "pc_type": "lu"}
         problem = dolfinx.fem.petsc.LinearProblem(
-            dual_M, dual_j, bcs=self.bcs_star, petsc_options=petsc_options)
+            dual_M, dual_j, bcs=self.bcs_star, petsc_options=petsc_options,
+            petsc_options_prefix=petsc_options_prefix)
         z_s = problem.solve()
 
         return z_s
@@ -64,7 +70,7 @@ class NonlinearAPosterioriEstimator:
         # Evaluate the residual in the enriched space
         v = self.F.arguments()[0]
 
-        DG0 = dolfinx.fem.FunctionSpace(self.V_star.mesh, ("DG", 0))
+        DG0 = dolfinx.fem.functionspace(self.V_star.mesh, ("DG", 0))
         dg_0 = ufl.TestFunction(DG0)
 
         dwr = ufl.replace(self.F, {v: z*dg_0})
@@ -75,14 +81,16 @@ class NonlinearAPosterioriEstimator:
         dwr_vec.abs()
         return dwr_vec
 
-    def compute_cell_indicators(self, eta):
+    def compute_cell_indicators(self, eta: PETSc.Vec) -> dolfinx.mesh.MeshTags:
         mesh = self.V_star.mesh
+        num_cells = mesh.topology.index_map(mesh.topology.dim).size_local
 
-        # Put the values of the projection into cell tags
+        # Put the owned cells' indicator values into cell tags
+        eta_values = eta.getArray(readonly=True)
+        assert eta_values.shape[0] == num_cells
         cf = dolfinx.mesh.meshtags(
             mesh, mesh.topology.dim,
-            np.arange(mesh.topology.index_map(
-                mesh.topology.dim).size_local, dtype=np.int32), eta)
+            np.arange(num_cells, dtype=np.int32), eta_values)
         return cf
 
 

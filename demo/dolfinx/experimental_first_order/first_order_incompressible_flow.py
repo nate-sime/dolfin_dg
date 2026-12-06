@@ -1,3 +1,4 @@
+import basix.ufl
 import dolfinx.mesh
 import dolfinx.fem
 import dolfinx.fem.petsc
@@ -41,17 +42,17 @@ hs = []
 for run_no, n_ele in enumerate([8, 16, 32]):
     mesh = dolfinx.mesh.create_unit_square(
         comm, n_ele, n_ele,
-        cell_type=dolfinx.cpp.mesh.CellType.triangle,
-        ghost_mode=dolfinx.cpp.mesh.GhostMode.shared_facet)
+        cell_type=dolfinx.mesh.CellType.triangle,
+        ghost_mode=dolfinx.mesh.GhostMode.shared_facet)
 
-    h_measure = dolfinx.cpp.mesh.h(
-        mesh._cpp_object, 2, np.arange(
-            mesh.topology.index_map(2).size_local, dtype=np.int32))
+    h_measure = mesh.h(
+        2, np.arange(mesh.topology.index_map(2).size_local, dtype=np.int32))
     hmin = comm.allreduce(h_measure.min(), op=MPI.MIN)
 
     # Higher order FE spaces for interpolation of the true solution
-    V_high = dolfinx.fem.VectorFunctionSpace(mesh, ("DG", p_order + 2))
-    Q_high = dolfinx.fem.FunctionSpace(mesh, ("DG", p_order + 1))
+    V_high = dolfinx.fem.functionspace(
+        mesh, ("DG", p_order + 2, (mesh.geometry.dim,)))
+    Q_high = dolfinx.fem.functionspace(mesh, ("DG", p_order + 1))
 
     u_soln = dolfinx.fem.Function(V_high)
     u_soln.interpolate(u_analytical)
@@ -60,10 +61,11 @@ for run_no, n_ele in enumerate([8, 16, 32]):
     p_soln.interpolate(p_analytical)
 
     # Problem FE spaces and FE functions
-    Ve = ufl.VectorElement("DG", mesh.ufl_cell(), p_order)
-    Qe = ufl.FiniteElement("DG", mesh.ufl_cell(), p_order-1)
+    Ve = basix.ufl.element(
+        "DG", mesh.basix_cell(), p_order, shape=(mesh.geometry.dim,))
+    Qe = basix.ufl.element("DG", mesh.basix_cell(), p_order-1)
 
-    W = dolfinx.fem.FunctionSpace(mesh, ufl.MixedElement([Ve, Qe]))
+    W = dolfinx.fem.functionspace(mesh, basix.ufl.mixed_element([Ve, Qe]))
     U = dolfinx.fem.Function(W, name="U")
     u, p = ufl.split(U)
     dU = ufl.TrialFunction(W)
@@ -125,30 +127,18 @@ for run_no, n_ele in enumerate([8, 16, 32]):
 
     J = ufl.derivative(F, U)
 
-    # Setup SNES solver
-    snes = PETSc.SNES().create(comm)
-    opts = PETSc.Options()
-    opts["snes_monitor"] = None
-    snes.setFromOptions()
-
-    # Setup nonlinear problem
-    F, J = map(dolfinx.fem.form, (F, J))
-    problem = dolfin_dg.dolfinx.nls.NonlinearPDE_SNESProblem(
-        F, J, U, [])
-
-    # Construct linear system data structures
-    snes.setFunction(
-        problem.F_mono, dolfinx.fem.petsc.create_vector(F))
-    snes.setJacobian(
-        problem.J_mono, J=dolfinx.fem.petsc.create_matrix(J), P=None)
-    soln_vector = U.vector
-
-    # Set solver options
-    snes.getKSP().getPC().setType("lu")
-    snes.getKSP().getPC().setFactorSolverType("mumps")
+    # Setup nonlinear problem and its SNES solver
+    problem = dolfinx.fem.petsc.NonlinearProblem(
+        F, U, J=J, petsc_options_prefix="stokes_",
+        petsc_options={
+            "snes_monitor": None,
+            "ksp_type": "preonly",
+            "pc_type": "lu",
+            "pc_factor_mat_solver_type": "mumps"})
 
     # Solve and check convergence
-    snes.solve(None, soln_vector)
+    problem.solve()
+    snes = problem.solver
     snes_converged = snes.getConvergedReason()
     ksp_converged = snes.getKSP().getConvergedReason()
     if snes_converged < 1 or ksp_converged < 1:
@@ -157,11 +147,11 @@ for run_no, n_ele in enumerate([8, 16, 32]):
 
     # Computer error
     l2error_u = comm.allreduce(
-        dolfinx.fem.assemble.assemble_scalar(
+        dolfinx.fem.assemble_scalar(
             dolfinx.fem.form((u - u_soln) ** 2 * ufl.dx))**0.5,
         op=MPI.SUM)
     l2error_p = comm.allreduce(
-        dolfinx.fem.assemble.assemble_scalar(
+        dolfinx.fem.assemble_scalar(
             dolfinx.fem.form((p - p_soln) ** 2 * ufl.dx))**0.5,
         op=MPI.SUM)
 

@@ -33,7 +33,7 @@ class NitscheBoundary:
             C_IP = dolfin_dg.dg_form.generate_default_sipg_penalty_term(u)
 
         G = homogeneity_tensor(F_v, u)
-        n = ufl.FacetNormal(u.ufl_domain())
+        n = ufl.FacetNormal(dolfin_dg.math.extract_domain(u))
 
         if DGFemClass is None:
             DGFemClass = DGFemSIPG
@@ -112,7 +112,7 @@ class StokesNitscheBoundary:
             C_IP = dolfin_dg.dg_form.generate_default_sipg_penalty_term(u)
 
         G = homogeneity_tensor(F_v, u)
-        n = ufl.FacetNormal(u.ufl_domain())
+        n = ufl.FacetNormal(dolfin_dg.math.extract_domain(u))
 
         vt = DGFemStokesTerm(F_v, u, p, v, q, C_IP, G, n, delta,
                              block_form=block_form)
