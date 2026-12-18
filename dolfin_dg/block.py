@@ -1,18 +1,12 @@
 import ufl
 
 
-class SeparateSpaceFormSplitter(ufl.corealg.multifunction.MultiFunction):
-
-    def split(self, form, v, u=None):
-        self.vu = tuple((v, u))
-        return ufl.algorithms.map_integrands.map_integrand_dags(self, form)
-
-    def argument(self, obj):
-        if obj not in self.vu:
-            return ufl.constantvalue.Zero(shape=obj.ufl_shape)
-        return obj
-
-    expr = ufl.corealg.multifunction.MultiFunction.reuse_if_untouched
+def _split_form(form, v, u=None):
+    """Keep only the arguments ``v`` and ``u`` in ``form``."""
+    zeros = {a: ufl.constantvalue.Zero(a.ufl_shape)
+             for a in ufl.algorithms.analysis.extract_type(form, ufl.Argument)
+             if not any(a is k for k in (v, u))}
+    return ufl.replace(form, zeros)
 
 
 def extract_rows(F, v):
@@ -32,11 +26,9 @@ def extract_rows(F, v):
     vn = len(v)
     L = [None for _ in range(vn)]
 
-    fs = SeparateSpaceFormSplitter()
-
     for vi in range(vn):
         # Do the initial split replacing testfunctions with zero
-        L[vi] = fs.split(F, v[vi])
+        L[vi] = _split_form(F, v[vi])
 
         # Now remove the empty forms. Why don't FFC/UFL do this already?
         L_reconstruct = []
@@ -75,11 +67,9 @@ def extract_blocks(F, u, v):
     un, vn = len(u), len(v)
     a = [[None for _ in range(un)] for _ in range(vn)]
 
-    fs = SeparateSpaceFormSplitter()
-
     for vi in range(vn):
         for ui in range(un):
-            a[vi][ui] = fs.split(F, v[vi], u[ui])
+            a[vi][ui] = _split_form(F, v[vi], u[ui])
             a[vi][ui] = ufl.algorithms.apply_algebra_lowering.\
                 apply_algebra_lowering(a[vi][ui])
             a[vi][ui] = ufl.algorithms.apply_derivatives.\
